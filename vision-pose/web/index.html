@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phone Vision HA · 实时状态看板</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --border: #1f2937;
+    --text: #e5e7eb;
+    --muted: #9ca3af;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    padding: 14px 22px; border-bottom: 1px solid var(--border); background: #0f172a;
+  }
+  header h1 { margin: 0; font-size: 18px; }
+  nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  nav a, .btn {
+    text-decoration: none; color: var(--text); background: #1e293b; border: 1px solid #334155;
+    padding: 7px 13px; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  nav a.active, .btn.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  .layout {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+    gap: 16px; padding: 16px 22px; max-width: 1280px; margin: 0 auto;
+  }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+  .map-wrap {
+    position: relative; width: 100%; aspect-ratio: 4 / 3;
+    background: #070b14; border-radius: 10px; overflow: hidden; border: 1px solid #1e293b;
+  }
+  canvas#mapCanvas { width: 100%; height: 100%; display: block; }
+  .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat { background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 10px 12px; }
+  .stat .k { font-size: 11px; color: var(--muted); }
+  .stat .v { font-size: 18px; font-weight: 700; margin-top: 3px; }
+  .occ-banner {
+    margin-bottom: 12px; padding: 16px; border-radius: 12px;
+    background: #0f172a; border: 1px solid #334155;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .occ-banner.on {
+    background: linear-gradient(135deg, rgba(34,197,94,0.20), rgba(14,165,233,0.14));
+    border-color: rgba(34,197,94,0.55);
+  }
+  .occ-banner .big { font-size: 24px; font-weight: 800; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; font-weight: 600; background: #1e293b; color: var(--muted); }
+  .badge.ok { background: rgba(34,197,94,0.2); color: #4ade80; }
+  .badge.warn { background: rgba(245,158,11,0.2); color: #fbbf24; }
+  .kiosk-url {
+    width: 100%; background: #070b14; color: #38bdf8; border: 1px solid #334155;
+    border-radius: 8px; padding: 9px 10px; font-size: 12px; font-family: Consolas, monospace;
+    margin: 8px 0;
+  }
+  .mode-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📡 Phone Vision HA · 在场感应看板</h1>
+  <nav>
+    <a href="/" class="active">实时状态</a>
+    <a id="navKiosk" href="/kiosk" target="_blank">打开旧手机面板</a>
+    <a id="navHa" href="#" target="_blank">Home Assistant</a>
+  </nav>
+</header>
+
+<div class="layout">
+  <div class="card">
+    <h2>
+      <span>实时人体检出视野（纯在场模式）</span>
+      <span class="badge" id="mqttBadge">MQTT 连接中</span>
+    </h2>
+    <div class="map-wrap">
+      <canvas id="mapCanvas" width="800" height="600"></canvas>
+    </div>
+    <p class="hint" style="margin:10px 0 0;">
+      所有画面仅在内存中即时推理并释放，绝不落盘存储；用于 Home Assistant 人来开灯 / 人走关灯。
+    </p>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:14px;">
+    <div class="card">
+      <div class="occ-banner" id="occBanner">
+        <div>
+          <div style="font-size:12px;color:#94a3b8;">当前在场状态</div>
+          <div class="big" id="vOccText">房间无人</div>
+        </div>
+        <span class="badge" id="vCountBadge">0 人</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat"><div class="k">画面亮度</div><div class="v" id="vLuma">--</div></div>
+        <div class="stat"><div class="k">旧手机电量</div><div class="v" id="vBat">--</div></div>
+        <div class="stat"><div class="k">推理耗时</div><div class="v" id="vMs">-- ms</div></div>
+        <div class="stat"><div class="k">桌宠联动</div><div class="v" id="vPet">纯净无桌宠</div></div>
+      </div>
+      <div class="mode-row">
+        <button class="btn" id="mAuto" onclick="setMode('auto')">自动模式</button>
+        <button class="btn" id="mAlways" onclick="setMode('always_on')">常开模式</button>
+        <button class="btn" id="mPaused" onclick="setMode('paused')">暂停检测</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>📱 旧手机一键接入</span></h2>
+      <div class="hint">
+        在旧手机 Chrome / Edge 打开下方 <b>HTTPS</b> 地址（首次提示自签名证书，点「高级 → 继续前往」即可）。
+      </div>
+      <input id="kioskUrl" class="kiosk-url" readonly value="加载中...">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn primary" onclick="copyUrl('kioskUrl')">📋 复制默认链接</button>
+        <button class="btn" id="btnPureCopy" style="display:none;" onclick="copyPure()">🕒 复制无桌宠纯净版链接</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let pureUrl = '';
+fetch('/api/kiosk-info').then(r => r.json()).then(info => {
+  document.getElementById('kioskUrl').value = info.lan_kiosk_url;
+  document.getElementById('navKiosk').href = info.lan_kiosk_url;
+  document.getElementById('navHa').href = info.ha_lan_url;
+  pureUrl = info.pure_kiosk_url;
+  if (info.pet_enabled) {
+    document.getElementById('btnPureCopy').style.display = 'inline-block';
+  }
+});
+
+function copyUrl(id) {
+  const el = document.getElementById(id);
+  el.select();
+  navigator.clipboard?.writeText(el.value).catch(() => document.execCommand('copy'));
+  alert('已复制！发到旧手机浏览器打开即可。');
+}
+
+function copyPure() {
+  navigator.clipboard?.writeText(pureUrl).catch(() => {});
+  alert('已复制纯净无桌宠版链接（带 &pet=0）！');
+}
+
+async function setMode(mode) {
+  await fetch('/api/settings', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ mode })
+  });
+}
+
+function drawView(st) {
+  const canvas = document.getElementById('mapCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(148,163,184,0.08)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 8; i++) {
+    ctx.beginPath(); ctx.moveTo(W * i / 8, 0); ctx.lineTo(W * i / 8, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, H * i / 8); ctx.lineTo(W, H * i / 8); ctx.stroke();
+  }
+
+  const persons = st.persons || [];
+  if (!persons.length) {
+    ctx.fillStyle = '#475569';
+    ctx.font = '18px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(st.occupancy ? '在场缓冲保持中…' : '当前画面无人', W / 2, H / 2);
+    return;
+  }
+
+  for (const p of persons) {
+    const [x1, y1, x2, y2] = p.box;
+    const rx = x1 * W, ry = y1 * H, rw = (x2 - x1) * W, rh = (y2 - y1) * H;
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(rx, ry, rw, rh);
+    ctx.fillStyle = '#22c55e';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`人 ${(p.conf * 100).toFixed(0)}%`, rx + 6, Math.max(18, ry - 6));
+  }
+}
+
+function renderUI(payload) {
+  const st = payload.state;
+  const mqttEl = document.getElementById('mqttBadge');
+  mqttEl.textContent = payload.mqtt_connected ? 'MQTT 已连 HA' : 'MQTT 重连中';
+  mqttEl.className = 'badge ' + (payload.mqtt_connected ? 'ok' : 'warn');
+
+  document.getElementById('occBanner').classList.toggle('on', !!st.occupancy);
+  document.getElementById('vOccText').textContent = st.occupancy ? '🟢 房间有人' : '⚪ 房间无人';
+  const cb = document.getElementById('vCountBadge');
+  cb.textContent = `${st.person_count || 0} 人`;
+  cb.className = 'badge ' + (st.occupancy ? 'ok' : '');
+
+  document.getElementById('vLuma').textContent = st.brightness ?? '--';
+  document.getElementById('vMs').textContent = `${st.inference_ms || 0} ms`;
+  document.getElementById('vPet').textContent = payload.pet_enabled ? '已开启 DSH 桌宠' : '纯净无桌宠';
+  document.getElementById('vBat').textContent =
+    st.phone_battery !== null && st.phone_battery !== undefined
+      ? `${st.phone_charging ? '⚡' : '🔋'} ${st.phone_battery}%`
+      : '未上报';
+
+  const m = (payload.settings && payload.settings.mode) || 'auto';
+  document.getElementById('mAuto').classList.toggle('primary', m === 'auto');
+  document.getElementById('mAlways').classList.toggle('primary', m === 'always_on');
+  document.getElementById('mPaused').classList.toggle('primary', m === 'paused');
+
+  drawView(st);
+}
+
+const es = new EventSource('/api/stream');
+es.onmessage = (ev) => {
+  try { renderUI(JSON.parse(ev.data)); } catch (e) {}
+};
+</script>
+</body>
+</html>

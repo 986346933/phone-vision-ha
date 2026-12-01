@@ -1,0 +1,21 @@
+# Runtime secrets & local environment
+.env
+
+# Generated TLS certificates
+certs/
+
+# Runtime persisted configs & Home Assistant state
+data/
+homeassistant/
+mosquitto/data/
+mosquitto/log/
+
+# Downloaded ONNX models (use scripts/download-model.*)
+models/*.onnx
+models/*.pt
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

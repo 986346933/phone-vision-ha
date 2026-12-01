@@ -1,0 +1,71 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: phone-vision-mosquitto
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    networks:
+      - smarthome
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./homeassistant:/config
+    networks:
+      - smarthome
+
+  vision-pose:
+    build:
+      context: ./vision-pose
+      dockerfile: Dockerfile
+    image: phone-vision-ha:latest
+    container_name: phone-vision-ha
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    environment:
+      - TZ=Asia/Shanghai
+      - VISION_TOKEN=${VISION_TOKEN:-change-me-please}
+      - MQTT_HOST=${MQTT_HOST:-mosquitto}
+      - MQTT_PORT=${MQTT_PORT:-1883}
+      - MQTT_USER=${MQTT_USER:-}
+      - MQTT_PASS=${MQTT_PASS:-}
+      - HA_URL=${HA_URL:-http://homeassistant:8123}
+      - HA_TOKEN=${HA_TOKEN:-}
+      - DSH_PET_URL=${DSH_PET_URL:-}
+      - LAN_HOST=${LAN_HOST:-192.168.1.100}
+      - TAILSCALE_HOST=${TAILSCALE_HOST:-}
+      - MODEL_PATH=/models/yolov8n-pose.onnx
+      - DATA_DIR=/data
+      - CERT_DIR=/certs
+      - HTTP_PORT=8442
+      - HTTPS_PORT=8443
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8442:8442"
+      - "8443:8443"
+    volumes:
+      - ./models:/models:ro
+      - ./data:/data
+      - ./certs:/certs
+    networks:
+      - smarthome
+
+networks:
+  smarthome:
+    name: phone-vision-net
+    driver: bridge

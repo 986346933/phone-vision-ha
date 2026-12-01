@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Phone Vision · 智能桌面时钟</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --glass: rgba(17, 25, 40, 0.62);
+    --glass-border: rgba(148, 163, 184, 0.18);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    transition: background 0.6s ease, box-shadow 0.6s ease, color 0.4s ease;
+    user-select: none;
+  }
+
+  .aurora {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(circle at 26% 52%, rgba(56, 189, 248, 0.08), transparent 46%),
+      radial-gradient(circle at 74% 56%, rgba(99, 102, 241, 0.11), transparent 48%);
+    transition: opacity 0.6s ease;
+  }
+  body.glow-dark .aurora { opacity: 0.45; }
+  body.glow-lamp .aurora { opacity: 0.18; }
+
+  /* 3 Screen Fill-Light Modes */
+  body.glow-dark { background: #04070d; box-shadow: none; }
+  body.glow-auto {
+    background: #0f172a;
+    box-shadow: inset 0 0 64px 18px rgba(255, 248, 232, 0.26);
+  }
+  body.glow-auto.boost {
+    background: #232c3f;
+    box-shadow: inset 0 0 115px 46px rgba(255, 250, 238, 0.85);
+  }
+  body.glow-lamp {
+    background: #f6f1e6;
+    color: #0f172a;
+    box-shadow: inset 0 0 80px 28px rgba(255, 255, 255, 0.96);
+  }
+  body.glow-lamp .pill,
+  body.glow-lamp .dock,
+  body.glow-lamp .more-pop {
+    background: rgba(255, 255, 255, 0.72);
+    border-color: rgba(15, 23, 42, 0.12);
+    color: #0f172a;
+  }
+  body.glow-lamp .dock-btn,
+  body.glow-lamp .pop-btn { color: #1e293b; }
+  body.glow-lamp .dock-btn.active,
+  body.glow-lamp .pop-btn.active { background: #0284c7; color: #fff; }
+  body.glow-lamp .pet-bubble {
+    background: rgba(255, 255, 255, 0.94);
+    color: #0f172a;
+    border-color: rgba(2, 132, 199, 0.30);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10);
+  }
+  body.glow-lamp .pet-bubble::after { border-top-color: rgba(255, 255, 255, 0.94); }
+  body.glow-lamp .clock-sec,
+  body.glow-lamp .date-line { color: #475569; }
+
+  body.alert-waiting { animation: pulseWaiting 1.2s ease-in-out infinite; }
+  @keyframes pulseWaiting {
+    0%, 100% { box-shadow: inset 0 0 70px 24px rgba(245, 158, 11, 0.55); }
+    50% { box-shadow: inset 0 0 120px 50px rgba(239, 68, 68, 0.92); }
+  }
+  body.alert-done { box-shadow: inset 0 0 110px 42px rgba(34, 197, 94, 0.78) !important; }
+
+  /* Hide pet-only UI cleanly when running in Pure Clock (no-pet) mode */
+  body.no-pet .pet-only { display: none !important; }
+
+  .wrap {
+    position: relative; z-index: 2;
+    width: 100%; height: 100%;
+    padding: 16px 24px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    transition: transform 2s ease;
+  }
+
+  .top-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    z-index: 6;
+  }
+  .top-right { display: flex; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 13px; border-radius: 999px;
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(14px);
+    font-size: 13px; font-weight: 600; letter-spacing: 0.2px;
+    white-space: nowrap;
+    transition: all 0.3s ease;
+  }
+  .pill.occ-on {
+    border-color: rgba(34, 197, 94, 0.38);
+    background: rgba(20, 83, 45, 0.35);
+    color: #86efac;
+  }
+  body.glow-lamp .pill.occ-on {
+    background: rgba(220, 252, 231, 0.9);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.35);
+  }
+  .pill.dsh-waiting { background: rgba(220, 38, 38, 0.92); border-color: #fde047; color: #fff; }
+  .pill.dsh-asking  { background: rgba(245, 158, 11, 0.92); border-color: #fef08a; color: #0f172a; }
+  .pill.dsh-done    { background: rgba(22, 163, 74, 0.90); border-color: #86efac; color: #fff; }
+  .pill.dsh-busy    { background: rgba(2, 132, 199, 0.80); border-color: #7dd3fc; color: #fff; }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; transition: all 0.3s ease; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.active { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+
+  .main-area {
+    flex: 1; min-height: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px;
+    padding: 4px 0;
+  }
+  @media (orientation: landscape) and (min-width: 560px) {
+    body:not(.no-pet):not(.hide-pet) .main-area {
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 0 18px;
+    }
+    body:not(.no-pet):not(.hide-pet) .clock-col {
+      flex: 1 1 52%;
+      align-items: flex-start;
+      text-align: left;
+      padding-left: clamp(8px, 3vw, 36px);
+    }
+    body:not(.no-pet):not(.hide-pet) .pet-col {
+      flex: 0 0 46%;
+      height: 100%;
+      max-height: none;
+    }
+  }
+
+  .clock-col {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center;
+  }
+  .clock-row {
+    display: flex; align-items: baseline; gap: 6px;
+    line-height: 0.95;
+  }
+  .clock {
+    font-size: clamp(72px, 16vw, 156px);
+    font-weight: 700;
+    letter-spacing: -2px;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 6px 32px rgba(56, 189, 248, 0.14);
+  }
+  body.no-pet .clock,
+  body.hide-pet .clock {
+    font-size: clamp(84px, 21vw, 188px);
+  }
+  .clock-colon { display: inline-block; transform: translateY(-0.06em); transition: opacity 0.25s ease; }
+  .clock-colon.dim { opacity: 0.38; }
+  .clock-sec {
+    font-size: clamp(22px, 4.2vw, 40px);
+    font-weight: 500;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.72;
+  }
+  .date-line {
+    font-size: clamp(16px, 2.8vw, 25px);
+    font-weight: 500;
+    color: var(--muted);
+    margin-top: 10px;
+    letter-spacing: 0.6px;
+  }
+  .ha-grid { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; justify-content: center; }
+  .ha-chip {
+    padding: 7px 14px; border-radius: 12px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass); color: inherit;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    backdrop-filter: blur(10px);
+  }
+  .ha-chip.on { background: #f59e0b; color: #0f172a; border-color: #fbbf24; }
+
+  .pet-col {
+    position: relative;
+    width: 100%;
+    flex: 1;
+    min-height: 220px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  body.hide-pet .pet-col { display: none; }
+
+  .pet-bubble {
+    position: relative;
+    max-width: 90%;
+    padding: 8px 18px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.84);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    color: #f8fafc;
+    font-size: 14px; font-weight: 600;
+    text-align: center;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.32);
+    margin-bottom: -6px;
+    z-index: 6;
+    transition: all 0.25s ease;
+  }
+  .pet-bubble::after {
+    content: "";
+    position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+    border-width: 7px 7px 0 7px;
+    border-style: solid;
+    border-color: rgba(15, 23, 42, 0.84) transparent transparent transparent;
+  }
+  .pet-bubble.urgent {
+    background: rgba(220, 38, 38, 0.94); border-color: #fde047; color: #fff;
+    font-size: 15px; transform: scale(1.04);
+  }
+  .pet-bubble.urgent::after { border-top-color: rgba(220, 38, 38, 0.94); }
+  .pet-bubble.done {
+    background: rgba(22, 163, 74, 0.94); border-color: #86efac; color: #fff;
+  }
+  .pet-bubble.done::after { border-top-color: rgba(22, 163, 74, 0.94); }
+
+  #petStage {
+    position: relative;
+    width: min(88%, 420px);
+    height: clamp(220px, 60vh, 420px);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #petFallback {
+    display: none;
+    align-items: center; justify-content: center;
+    font-size: 84px; line-height: 1;
+    animation: floatPet 3s ease-in-out infinite;
+  }
+  @keyframes floatPet {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  .dock-wrap {
+    position: relative;
+    display: flex; justify-content: center; align-items: center;
+    z-index: 15;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  body.zen-dock .dock-wrap { opacity: 0; pointer-events: none; transform: translateY(18px); }
+  .dock {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 6px;
+    border-radius: 999px;
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.30);
+    max-width: 100%;
+  }
+  .dock-btn {
+    border: none; background: transparent; color: var(--text);
+    padding: 7px 13px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .dock-btn:active { transform: scale(0.96); }
+  .dock-btn.active { background: rgba(14, 165, 233, 0.88); color: #fff; }
+
+  .more-pop {
+    position: absolute; bottom: 54px;
+    display: none; flex-wrap: wrap; gap: 6px; justify-content: center;
+    padding: 8px 10px; border-radius: 16px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    z-index: 20;
+  }
+  .more-pop.open { display: flex; }
+  .pop-btn {
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(30, 41, 59, 0.65); color: var(--text);
+    padding: 7px 12px; border-radius: 10px;
+    font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .pop-btn.active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+
+  .dsh-banner {
+    position: fixed; top: 56px; left: 50%; transform: translateX(-50%) translateY(-16px);
+    width: min(92vw, 460px);
+    padding: 12px 16px; border-radius: 16px;
+    background: rgba(220, 38, 38, 0.96); color: #fff;
+    border: 2px solid #fde047;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    opacity: 0; pointer-events: none; transition: all 0.25s ease;
+    z-index: 45;
+  }
+  .dsh-banner.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  .dsh-banner.done { background: rgba(22, 163, 74, 0.96); border-color: #86efac; }
+  .dsh-banner .b-title { font-size: 15px; font-weight: 800; }
+  .dsh-banner .b-sub { font-size: 12px; opacity: 0.92; margin-top: 2px; }
+  .dsh-banner button {
+    flex-shrink: 0; padding: 7px 12px; border-radius: 10px; border: none;
+    background: rgba(255, 255, 255, 0.24); color: #fff; font-weight: 700; cursor: pointer;
+  }
+
+  #pipBox {
+    position: fixed; right: 18px; bottom: 72px; width: 140px; height: 105px;
+    border-radius: 14px; overflow: hidden; border: 2px solid #38bdf8;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    display: none; z-index: 25; background: #000;
+  }
+  #pipBox video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #pipBox.back video { transform: none; }
+
+  .setup-overlay {
+    position: fixed; inset: 0; background: rgba(4, 7, 13, 0.94);
+    display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px;
+    backdrop-filter: blur(8px);
+  }
+  .setup-box {
+    max-width: 420px; width: 100%; background: #111827; border: 1px solid #334155;
+    border-radius: 20px; padding: 24px; text-align: center; color: #f8fafc;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  }
+  .setup-box h2 { margin: 0 0 10px; font-size: 20px; }
+  .setup-box p { font-size: 13px; color: #94a3b8; line-height: 1.65; }
+  .setup-box input {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #475569;
+    background: #0f172a; color: #fff; font-size: 13px; margin: 10px 0 14px;
+  }
+  .setup-btn {
+    width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #334155;
+    background: #1e293b; color: #f8fafc; font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .setup-btn.primary { background: #16a34a; border-color: #22c55e; font-size: 16px; padding: 13px; }
+</style>
+</head>
+<body class="glow-auto no-pet">
+<div class="aurora"></div>
+
+<div id="setupOverlay" class="setup-overlay">
+  <div class="setup-box">
+    <h2 id="setupTitle">📱 Phone Vision · 智能桌面时钟</h2>
+    <p id="setupDesc">一键启动：<br>
+      1. <b>前置摄像头纯在场人体感应</b>（人来开灯、人走关灯，画面仅存内存不落盘）<br>
+      2. <b>屏幕常亮与 3 档柔光补光</b>（借亮屏微光免红外）<br>
+      3. <b>旧手机电量自动上报 Home Assistant</b>
+    </p>
+    <input id="tokenInput" type="text" placeholder="授权密钥（从电脑看板复制链接会自动填入）">
+    <button class="setup-btn primary" onclick="startKiosk(true)">🚀 一键启动（在场感应 + 常亮时钟）</button>
+    <button class="setup-btn" style="margin-top:8px;" onclick="startKiosk(false)">🕒 仅启动桌面时钟（不开摄像头）</button>
+    <p id="setupErr" style="color:#f87171;margin-top:10px;"></p>
+  </div>
+</div>
+
+<div class="dsh-banner pet-only" id="dshBanner">
+  <div>
+    <div class="b-title" id="bannerTitle">⚠️ DSH 需要你的授权</div>
+    <div class="b-sub" id="bannerSub">任务正在等待你确认操作</div>
+  </div>
+  <button onclick="acknowledgeAlert()">✓ 知道了</button>
+</div>
+
+<div id="pipBox">
+  <video id="camVideo" autoplay playsinline muted></video>
+</div>
+<canvas id="diffCanvas" width="64" height="48" style="display:none;"></canvas>
+<canvas id="pushCanvas" width="640" height="480" style="display:none;"></canvas>
+
+<div class="wrap" id="driftWrap" onclick="handleBgTap(event)">
+  <div class="top-bar">
+    <div class="pill" id="occPill"><span class="dot" id="camDot"></span><span id="occText">未启动</span></div>
+    <div class="top-right">
+      <div class="pill pet-only" id="dshPill">🐳 DSH 连接中</div>
+      <div class="pill" id="batBadge">🔋 --%</div>
+    </div>
+  </div>
+
+  <div class="main-area">
+    <div class="clock-col">
+      <div class="clock-row">
+        <div class="clock"><span id="clockH">--</span><span class="clock-colon" id="clockColon">:</span><span id="clockM">--</span></div>
+        <div class="clock-sec" id="clockS">00</div>
+      </div>
+      <div class="date-line" id="dateText">加载中...</div>
+      <div class="ha-grid" id="haGrid"></div>
+    </div>
+
+    <div class="pet-col pet-only" id="petCol">
+      <div class="pet-bubble" id="petBubble">🐳 我在哦～随时待命</div>
+      <div id="petStage" onclick="pokePet(event)">
+        <div id="petFallback">🐳</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dock-wrap" onclick="event.stopPropagation()">
+    <div class="more-pop" id="morePop">
+      <button class="pop-btn active pet-only" id="btnPetToggle" onclick="togglePet()">🐳 桌宠: 开</button>
+      <button class="pop-btn" id="btnPip" onclick="togglePip()">👁 构图预览</button>
+      <button class="pop-btn" onclick="flipCamera()">🔄 切前/后摄</button>
+      <button class="pop-btn" onclick="toggleZenDock()">✨ 隐藏底栏</button>
+    </div>
+    <div class="dock">
+      <button class="dock-btn active pet-only" id="btnSound" onclick="toggleSound()">🔊 声音</button>
+      <button class="dock-btn pet-only" onclick="testAlertSound()">🔔 试听</button>
+      <button class="dock-btn active" id="btnGlowCycle" onclick="cycleGlow()">✨ 智能补光</button>
+      <button class="dock-btn" onclick="toggleFullscreen()">⛶ 全屏</button>
+      <button class="dock-btn" id="btnMore" onclick="toggleMore()">⚙️ 更多</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const DSH_PHASE_META = {
+  idle:     { pill: '🐳 DSH 空闲',      pillCls: '',            bubble: '我在哦～随时待命',               expr: null },
+  thinking: { pill: '🧠 DSH 思考中',    pillCls: 'dsh-busy',    bubble: '让我想想…',                     expr: '脸红' },
+  tool:     { pill: '⚙️ DSH 干活中',    pillCls: 'dsh-busy',    bubble: '叮叮当当跑工具中…',             expr: '流汗' },
+  helper:   { pill: '🤝 DSH 子代理干活', pillCls: 'dsh-busy',   bubble: '叫了帮手一起弄～',              expr: '调皮' },
+  queued:   { pill: '📥 DSH 排队中',    pillCls: 'dsh-busy',    bubble: '收到，记下啦！',                expr: '感叹号' },
+  waiting:  { pill: '⚠️ DSH 等你授权!', pillCls: 'dsh-waiting', bubble: '⚠️ 卡住了！需要你授权确认一下！', expr: '问号' },
+  asking:   { pill: '💬 DSH 等你回答',  pillCls: 'dsh-asking',  bubble: '💬 在等你回答问题哦～',          expr: '问号' },
+  done:     { pill: '✅ DSH 任务完成',  pillCls: 'dsh-done',    bubble: '🎉 搞定收工啦！',                expr: '开心兴奋' },
+  failed:   { pill: '❌ DSH 任务出错',  pillCls: 'dsh-waiting', bubble: '呜…任务出错了，快来看看',        expr: '大哭' },
+  offline:  { pill: '🔌 DSH 离线重连',  pillCls: '',            bubble: '正在重新连上 DSH…',             expr: null }
+};
+
+const GLOW_ORDER = ['auto', 'lamp', 'dark'];
+const GLOW_LABELS = { auto: '✨ 智能补光', lamp: '💡 常亮补光', dark: '🌙 暗夜模式' };
+
+let authToken = '';
+let facingMode = 'user';
+let glowMode = localStorage.getItem('kiosk_glow') || 'auto';
+let soundEnabled = localStorage.getItem('kiosk_sound') !== '0';
+let petVisible = localStorage.getItem('kiosk_pet') !== '0';
+let petFeatureEnabled = false;
+let cameraEnabled = true;
+let stream = null;
+let wakeLock = null;
+let running = false;
+let prevGray = null;
+let wasInBurst = false;
+let lastMotionTs = 0;
+let lastPushTs = 0;
+let pushing = false;
+let pipVisible = false;
+
+let audioCtx = null;
+const petAudio = new Audio();
+petAudio.preload = 'auto';
+let petId = 'ds-whale-girl';
+let petCatalog = null;
+let petModel = null;
+let petPixiApp = null;
+let petSourceSize = { width: 1000, height: 1000 };
+let dshEventSource = null;
+let currentDshPhase = 'idle';
+let lastAlertTs = {};
+let waitingReminderTimer = null;
+let waitingReminderCount = 0;
+let donePulseTimer = null;
+let testToggle = 0;
+
+(async function initPrefs() {
+  const sp = new URLSearchParams(location.search);
+  const qt = sp.get('token');
+  if (qt) {
+    localStorage.setItem('vision_token', qt);
+    authToken = qt;
+  } else {
+    authToken = localStorage.getItem('vision_token') || '';
+  }
+  document.getElementById('tokenInput').value = authToken;
+  setGlow(glowMode);
+  updateSoundBtn();
+  applyPetVisible();
+
+  // Auto-detect whether optional DSH Pet Bridge is enabled (can be forced off via ?pet=0)
+  const forceOff = sp.get('pet') === '0';
+  try {
+    const r = await fetch('/api/kiosk-info');
+    const info = await r.json();
+    petFeatureEnabled = Boolean(info.pet_enabled) && !forceOff;
+  } catch (e) {
+    petFeatureEnabled = false;
+  }
+  document.body.classList.toggle('no-pet', !petFeatureEnabled);
+  if (petFeatureEnabled) {
+    document.getElementById('setupTitle').textContent = '🐳 Phone Vision · 桌宠智能时钟';
+    document.getElementById('setupDesc').innerHTML =
+      '一键启动：<br>1. <b>DSH Live2D 桌宠</b>（完成任务 / 卡住需授权自动发声）<br>2. <b>前置摄像头纯在场感应</b>（人来开灯、人走关灯）<br>3. <b>屏幕常亮与 3 档柔光补光</b>';
+  }
+})();
+
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clockH').textContent = String(now.getHours()).padStart(2, '0');
+  document.getElementById('clockM').textContent = String(now.getMinutes()).padStart(2, '0');
+  document.getElementById('clockS').textContent = String(now.getSeconds()).padStart(2, '0');
+  document.getElementById('clockColon').classList.toggle('dim', now.getSeconds() % 2 === 1);
+  const days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  document.getElementById('dateText').textContent =
+    `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · ${days[now.getDay()]}`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+setInterval(() => {
+  const dx = Math.round((Math.random() - 0.5) * 8);
+  const dy = Math.round((Math.random() - 0.5) * 8);
+  document.getElementById('driftWrap').style.transform = `translate(${dx}px, ${dy}px)`;
+}, 60000);
+
+function setGlow(mode) {
+  if (!GLOW_ORDER.includes(mode)) mode = 'auto';
+  glowMode = mode;
+  localStorage.setItem('kiosk_glow', mode);
+  document.body.classList.remove('glow-auto', 'glow-lamp', 'glow-dark', 'boost');
+  document.body.classList.add(`glow-${mode}`);
+  document.getElementById('btnGlowCycle').textContent = GLOW_LABELS[mode];
+}
+
+function cycleGlow() {
+  setGlow(GLOW_ORDER[(GLOW_ORDER.indexOf(glowMode) + 1) % GLOW_ORDER.length]);
+}
+
+function updateSoundBtn() {
+  const b = document.getElementById('btnSound');
+  b.textContent = soundEnabled ? '🔊 声音' : '🔇 静音';
+  b.classList.toggle('active', soundEnabled);
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  localStorage.setItem('kiosk_sound', soundEnabled ? '1' : '0');
+  updateSoundBtn();
+  if (soundEnabled) unlockAudio();
+}
+
+function applyPetVisible() {
+  document.body.classList.toggle('hide-pet', !petVisible);
+  const b = document.getElementById('btnPetToggle');
+  b.textContent = petVisible ? '🐳 桌宠: 开' : '🐳 桌宠: 关';
+  b.classList.toggle('active', petVisible);
+}
+
+function togglePet() {
+  petVisible = !petVisible;
+  localStorage.setItem('kiosk_pet', petVisible ? '1' : '0');
+  applyPetVisible();
+  if (petVisible && petPixiApp) setTimeout(layoutPet, 60);
+}
+
+function toggleMore() {
+  const pop = document.getElementById('morePop');
+  const open = pop.classList.toggle('open');
+  document.getElementById('btnMore').classList.toggle('active', open);
+}
+
+function toggleZenDock() {
+  document.getElementById('morePop').classList.remove('open');
+  document.getElementById('btnMore').classList.remove('active');
+  document.body.classList.add('zen-dock');
+}
+
+function handleBgTap() {
+  if (document.getElementById('morePop').classList.contains('open')) {
+    document.getElementById('morePop').classList.remove('open');
+    document.getElementById('btnMore').classList.remove('active');
+  }
+  if (document.body.classList.contains('zen-dock')) {
+    document.body.classList.remove('zen-dock');
+  }
+}
+
+function togglePip() {
+  pipVisible = !pipVisible;
+  document.getElementById('pipBox').style.display = pipVisible ? 'block' : 'none';
+  document.getElementById('btnPip').classList.toggle('active', pipVisible);
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  else document.exitFullscreen?.().catch(() => {});
+}
+
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && running) requestWakeLock();
+});
+
+function unlockAudio() {
+  if (!petFeatureEnabled) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    petAudio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    petAudio.muted = true;
+    petAudio.play().then(() => { petAudio.pause(); petAudio.muted = false; }).catch(() => { petAudio.muted = false; });
+  } catch (e) {}
+}
+
+function playChime(kind) {
+  if (!soundEnabled || !petFeatureEnabled) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const patterns = {
+      done:    [[523.25, 0, 0.14], [659.25, 0.13, 0.14], [783.99, 0.26, 0.28]],
+      waiting: [[880.00, 0, 0.13], [659.25, 0.16, 0.13], [880.00, 0.34, 0.22]],
+      asking:  [[659.25, 0, 0.14], [783.99, 0.16, 0.20]],
+      failed:  [[523.25, 0, 0.18], [392.00, 0.20, 0.28]]
+    };
+    for (const [freq, delay, dur] of (patterns[kind] || patterns.done)) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = kind === 'waiting' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + delay + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(now + delay); osc.stop(now + delay + dur + 0.02);
+    }
+  } catch (e) {}
+}
+
+function playPetVoice(voiceId, delayMs = 420) {
+  if (!soundEnabled || !petFeatureEnabled || !voiceId) return;
+  setTimeout(() => {
+    try {
+      petAudio.muted = false;
+      petAudio.volume = 1.0;
+      petAudio.src = `/api/live2d-pet/sound-file/${encodeURIComponent(petId)}/${encodeURIComponent(voiceId)}`;
+      petAudio.currentTime = 0;
+      petAudio.play().catch(() => {});
+    } catch (e) {}
+  }, delayMs);
+}
+
+function triggerPhaseAlert(phase, detail = '', force = false) {
+  const now = Date.now();
+  const minGap = phase === 'waiting' ? 5000 : 3500;
+  if (!force && lastAlertTs[phase] && (now - lastAlertTs[phase]) < minGap) return;
+  lastAlertTs[phase] = now;
+
+  if (phase === 'waiting') {
+    playChime('waiting');
+    playPetVoice('phase-waiting', 520);
+    showDshBanner('⚠️ DSH 任务卡住，需要你授权！', detail || '请回到电脑确认工具权限或操作', false);
+    document.body.classList.add('alert-waiting');
+    startWaitingReminder();
+  } else if (phase === 'asking') {
+    playChime('asking');
+    playPetVoice('phase-asking', 380);
+    showDshBanner('💬 DSH 在等你回答问题', detail || '请回电脑回复选择或说明', false);
+    document.body.classList.add('alert-waiting');
+    startWaitingReminder();
+  } else if (phase === 'done') {
+    stopWaitingReminder();
+    playChime('done');
+    playPetVoice('phase-done', 460);
+    showDshBanner('✅ DSH 任务已完成！', detail || '搞定收工啦，快来看看结果吧～', true);
+    document.body.classList.remove('alert-waiting');
+    document.body.classList.add('alert-done');
+    clearTimeout(donePulseTimer);
+    donePulseTimer = setTimeout(() => { document.body.classList.remove('alert-done'); hideDshBanner(); }, 8000);
+  } else if (phase === 'failed') {
+    stopWaitingReminder();
+    playChime('failed');
+    playPetVoice('phase-failed', 460);
+    showDshBanner('❌ DSH 任务执行出错', detail || '请回到电脑查看错误信息', false);
+  }
+}
+
+function startWaitingReminder() {
+  stopWaitingReminder();
+  waitingReminderCount = 0;
+  waitingReminderTimer = setInterval(() => {
+    if (currentDshPhase !== 'waiting' && currentDshPhase !== 'asking') { stopWaitingReminder(); return; }
+    waitingReminderCount++;
+    if (waitingReminderCount > 6) { stopWaitingReminder(); return; }
+    playChime(currentDshPhase);
+    playPetVoice(currentDshPhase === 'waiting' ? 'phase-waiting' : 'phase-asking', 500);
+  }, 45000);
+}
+function stopWaitingReminder() { if (waitingReminderTimer) { clearInterval(waitingReminderTimer); waitingReminderTimer = null; } }
+function showDshBanner(title, sub, isDone) {
+  const b = document.getElementById('dshBanner');
+  document.getElementById('bannerTitle').textContent = title;
+  document.getElementById('bannerSub').textContent = sub;
+  b.classList.toggle('done', !!isDone);
+  b.classList.add('show');
+}
+function hideDshBanner() { document.getElementById('dshBanner').classList.remove('show'); }
+function acknowledgeAlert() {
+  stopWaitingReminder();
+  document.body.classList.remove('alert-waiting', 'alert-done');
+  hideDshBanner();
+}
+function testAlertSound() {
+  unlockAudio();
+  soundEnabled = true;
+  updateSoundBtn();
+  testToggle = (testToggle + 1) % 2;
+  if (testToggle === 1) applyDshPhase('waiting', '试听：任务卡住等待授权提醒', true);
+  else applyDshPhase('done', '试听：任务完成提示', true);
+}
+
+function injectScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => resolve();
+    s.onerror = (e) => reject(e);
+    document.head.appendChild(s);
+  });
+}
+
+function layoutPet() {
+  if (!petPixiApp || !petModel) return;
+  const stage = document.getElementById('petStage');
+  const rect = stage.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+  petPixiApp.renderer.resize(Math.round(rect.width), Math.round(rect.height));
+  const scale = Math.min(rect.width / petSourceSize.width, rect.height / petSourceSize.height) * 1.06;
+  petModel.scale.set(scale);
+  petModel.anchor?.set?.(0.5, 0.5);
+  petModel.position.set(rect.width * 0.5, rect.height * 0.52);
+}
+window.addEventListener('resize', () => setTimeout(layoutPet, 120));
+
+function setPetExpression(exprName) {
+  if (!petModel || !exprName) return;
+  try { petModel.expression(exprName); } catch (e) {}
+}
+
+function pokePet(e) {
+  e?.stopPropagation?.();
+  unlockAudio();
+  const clicks = ['click-1', 'click-2', 'click-3', 'pat-1', 'pat-2', 'greet-1'];
+  playPetVoice(clicks[Math.floor(Math.random() * clicks.length)], 20);
+  setPetExpression('爱心眼');
+  const b = document.getElementById('petBubble');
+  b.textContent = '嘿嘿～我在帮你盯着状态呢！';
+  setTimeout(() => {
+    const meta = DSH_PHASE_META[currentDshPhase] || DSH_PHASE_META.idle;
+    b.textContent = meta.bubble;
+    if (meta.expr) setPetExpression(meta.expr);
+  }, 2600);
+}
+
+async function bootLive2DPet() {
+  if (!petFeatureEnabled) return;
+  const stage = document.getElementById('petStage');
+  const fallback = document.getElementById('petFallback');
+  try {
+    const r = await fetch('/api/live2d-pet/catalog');
+    if (!r.ok) throw new Error('catalog HTTP ' + r.status);
+    petCatalog = await r.json();
+    const pet = (petCatalog.pets || [])[0];
+    if (!pet) throw new Error('no pet');
+    petId = pet.id || 'ds-whale-girl';
+
+    if (typeof window.Live2DCubismCore === 'undefined') await injectScript(petCatalog.coreUrl);
+    if (typeof window.__dshLive2dPetVendor === 'undefined') await injectScript(petCatalog.vendorUrl);
+    const vendor = window.__dshLive2dPetVendor;
+    if (!vendor) throw new Error('vendor missing');
+    if (!window.__kioskVendorInit) {
+      window.__kioskVendorInit = true;
+      vendor.extensions.add(vendor.Live2DPlugin);
+      vendor.configureCubismSDK({ memorySizeMB: 48 });
+    }
+
+    const app = new vendor.Application();
+    const rect = stage.getBoundingClientRect();
+    await app.init({
+      width: Math.max(180, Math.round(rect.width)),
+      height: Math.max(180, Math.round(rect.height)),
+      backgroundAlpha: 0, antialias: true, autoDensity: false,
+      resolution: Math.min(window.devicePixelRatio || 1, 2), preference: 'webgl'
+    });
+    app.canvas.style.width = '100%';
+    app.canvas.style.height = '100%';
+    stage.innerHTML = '';
+    stage.appendChild(app.canvas);
+    petPixiApp = app;
+
+    const loaded = await vendor.Live2DModel.from(pet.modelUrl, { autoUpdate: true, autoHitTest: false, autoFocus: false });
+    petModel = loaded;
+    app.stage.addChild(loaded);
+    const intrinsic = loaded.internalModel;
+    petSourceSize = {
+      width: Math.max(1, intrinsic?.originalWidth || loaded.width || 1000),
+      height: Math.max(1, intrinsic?.originalHeight || loaded.height || 1000)
+    };
+    layoutPet();
+    try { loaded.motion('Idle', 0); } catch (e) {}
+  } catch (e) {
+    fallback.style.display = 'flex';
+  }
+}
+
+function applyDshPhase(phase, detail = '', isTest = false) {
+  const prev = currentDshPhase;
+  if (!isTest) currentDshPhase = phase;
+  const meta = DSH_PHASE_META[phase] || DSH_PHASE_META.idle;
+
+  const pill = document.getElementById('dshPill');
+  pill.className = 'pill pet-only ' + (meta.pillCls || '');
+  pill.textContent = meta.pill + (detail && phase === 'tool' ? ` · ${detail}` : '');
+
+  const bubble = document.getElementById('petBubble');
+  bubble.className = 'pet-bubble' + (phase === 'waiting' || phase === 'failed' ? ' urgent' : phase === 'done' ? ' done' : '');
+  bubble.textContent = phase === 'tool' && detail ? `正在跑 ${detail} 中…` : meta.bubble;
+
+  if (meta.expr) setPetExpression(meta.expr);
+
+  if (phase !== 'waiting' && phase !== 'asking' && !isTest) {
+    stopWaitingReminder();
+    document.body.classList.remove('alert-waiting');
+    if (phase !== 'done') hideDshBanner();
+  }
+  if (isTest || phase === 'waiting' || phase === 'asking' || phase === 'done' || phase === 'failed') {
+    if (isTest || phase !== prev || phase === 'done') triggerPhaseAlert(phase, detail, isTest);
+  }
+}
+
+function connectDshEvents() {
+  if (!petFeatureEnabled) return;
+  if (dshEventSource) { try { dshEventSource.close(); } catch (e) {} }
+  dshEventSource = new EventSource('/api/live2d-pet/events');
+  dshEventSource.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'sound' && msg.phase) applyDshPhase(msg.phase, msg.detail || '');
+      else if (msg.phase) applyDshPhase(msg.phase, msg.detail || '');
+    } catch (e) {}
+  };
+  dshEventSource.onerror = () => {
+    const pill = document.getElementById('dshPill');
+    pill.className = 'pill pet-only';
+    pill.textContent = '🔌 DSH 重连中';
+    try { dshEventSource.close(); } catch (e) {}
+    setTimeout(connectDshEvents, 4000);
+  };
+}
+
+async function openCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: facingMode }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 8, max: 10 } }
+  });
+  const v = document.getElementById('camVideo');
+  v.srcObject = stream;
+  await v.play();
+  document.getElementById('pipBox').classList.toggle('back', facingMode !== 'user');
+}
+
+async function flipCamera() {
+  facingMode = facingMode === 'user' ? 'environment' : 'user';
+  prevGray = null;
+  if (running && cameraEnabled) {
+    try { await openCamera(); } catch (e) { alert('切换摄像头失败: ' + e.message); }
+  }
+}
+
+async function startKiosk(withCamera) {
+  const errEl = document.getElementById('setupErr');
+  errEl.textContent = '';
+  cameraEnabled = !!withCamera;
+  unlockAudio();
+
+  authToken = document.getElementById('tokenInput').value.trim();
+  if (cameraEnabled && !authToken) {
+    errEl.textContent = '请先填写授权密钥（从电脑看板复制带密钥链接即可自动填入）';
+    return;
+  }
+  if (authToken) localStorage.setItem('vision_token', authToken);
+
+  if (cameraEnabled) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      errEl.textContent = '当前浏览器不支持摄像头 API，请使用 HTTPS 地址（端口 8443）并用 Chrome / Edge 打开。';
+      return;
+    }
+    try { await openCamera(); }
+    catch (e) { errEl.textContent = '打开摄像头失败：' + (e.message || e); return; }
+  }
+
+  await requestWakeLock();
+  document.getElementById('setupOverlay').style.display = 'none';
+  running = true;
+
+  if (cameraEnabled) {
+    document.getElementById('camDot').className = 'dot on';
+    document.getElementById('occText').textContent = '感应中…';
+    pushFrame();
+    loopCapture();
+  } else {
+    document.getElementById('camDot').className = 'dot';
+    document.getElementById('occText').textContent = '时钟模式';
+  }
+
+  initBatteryTelemetry();
+  loadHaEntities();
+  setInterval(loadHaEntities, 15000);
+  if (petFeatureEnabled) {
+    bootLive2DPet();
+    connectDshEvents();
+  }
+}
+
+async function pushFrame() {
+  if (pushing || !running || !cameraEnabled) return;
+  const v = document.getElementById('camVideo');
+  if (!v.videoWidth) return;
+  pushing = true;
+  try {
+    const pc = document.getElementById('pushCanvas');
+    pc.width = 640;
+    pc.height = Math.round(640 * (v.videoHeight / v.videoWidth)) || 480;
+    pc.getContext('2d').drawImage(v, 0, 0, pc.width, pc.height);
+    const blob = await new Promise(res => pc.toBlob(res, 'image/jpeg', 0.70));
+    if (!blob) return;
+
+    const r = await fetch('/api/frame', {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/jpeg', 'X-Vision-Token': authToken, 'X-Camera-Facing': facingMode },
+      body: blob
+    });
+    if (r.status === 401) { document.getElementById('occText').textContent = '密钥无效'; return; }
+    const j = await r.json();
+    if (j.ok) {
+      document.getElementById('occPill').classList.toggle('occ-on', !!j.occupancy);
+      document.getElementById('occText').textContent = j.occupancy ? '房间有人' : '房间无人';
+    }
+  } catch (e) {
+    document.getElementById('occText').textContent = '重连中…';
+  } finally {
+    pushing = false;
+  }
+}
+
+function loopCapture() {
+  if (!running || !cameraEnabled) return;
+  const now = performance.now();
+  const v = document.getElementById('camVideo');
+  const dc = document.getElementById('diffCanvas');
+  const dctx = dc.getContext('2d', { willReadFrequently: true });
+
+  let diffScore = 0;
+  if (v.videoWidth > 0) {
+    dctx.drawImage(v, 0, 0, 64, 48);
+    const imgData = dctx.getImageData(0, 0, 64, 48).data;
+    const gray = new Uint8Array(64 * 48);
+    let diffSum = 0;
+    for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+      const g = (imgData[i] * 77 + imgData[i + 1] * 150 + imgData[i + 2] * 29) >> 8;
+      gray[p] = g;
+      if (prevGray) diffSum += Math.abs(g - prevGray[p]);
+    }
+    if (prevGray) diffScore = diffSum / (64 * 48);
+    prevGray = gray;
+  }
+
+  const motionNow = diffScore >= 3.5;
+  if (motionNow) lastMotionTs = now;
+  const inBurst = (now - lastMotionTs) < 6000;
+  if (glowMode === 'auto') document.body.classList.toggle('boost', inBurst);
+
+  const dot = document.getElementById('camDot');
+  if (inBurst) {
+    dot.className = 'dot active';
+    if (!wasInBurst || (now - lastPushTs >= 1000)) { lastPushTs = now; pushFrame(); }
+    wasInBurst = true;
+    setTimeout(loopCapture, 400);
+  } else {
+    dot.className = 'dot on';
+    wasInBurst = false;
+    if (now - lastPushTs >= 5000) { lastPushTs = now; pushFrame(); }
+    setTimeout(loopCapture, 500);
+  }
+}
+
+async function initBatteryTelemetry() {
+  async function report(bat) {
+    const pct = Math.round(bat.level * 100);
+    document.getElementById('batBadge').textContent = `${bat.charging ? '⚡' : '🔋'} ${pct}%`;
+    if (!authToken) return;
+    try {
+      await fetch('/api/telemetry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Vision-Token': authToken },
+        body: JSON.stringify({ battery: pct, charging: bat.charging })
+      });
+    } catch (e) {}
+  }
+  try {
+    if (navigator.getBattery) {
+      const bat = await navigator.getBattery();
+      report(bat);
+      bat.addEventListener('levelchange', () => report(bat));
+      bat.addEventListener('chargingchange', () => report(bat));
+      setInterval(() => report(bat), 60000);
+    }
+  } catch (e) {}
+}
+
+async function loadHaEntities() {
+  try {
+    const r = await fetch('/api/ha/entities');
+    const j = await r.json();
+    const grid = document.getElementById('haGrid');
+    if (!j.configured || !j.entities.length) { grid.innerHTML = ''; return; }
+    grid.innerHTML = j.entities.slice(0, 6).map(e => `
+      <button class="ha-chip ${e.state === 'on' ? 'on' : ''}" onclick="toggleHa('${e.entity_id}')">
+        ${e.state === 'on' ? '💡' : '○'} ${e.name}
+      </button>
+    `).join('');
+  } catch (e) {}
+}
+
+async function toggleHa(entityId) {
+  try {
+    await fetch('/api/ha/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Vision-Token': authToken },
+      body: JSON.stringify({ entity_id: entityId })
+    });
+    setTimeout(loadHaEntities, 400);
+  } catch (e) {}
+}
+</script>
+</body>
+</html>
